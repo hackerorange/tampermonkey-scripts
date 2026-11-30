@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         广联达开发者控制台-常用菜单标记
 // @namespace    zhongct.glodon.console.favorites
-// @version      1.5.0
-// @description  在左侧菜单(.left-menu)最末级菜单项最右侧添加星星，点击标记常用菜单；未收藏时悬停才显示空心星；收藏后菜单文字与星标为橙红色；星标按上级折叠箭头的实际中心自动对齐；收藏按「菜单名」记录（与层级、顺序无关），旧版层级路径记录会自动迁移；恢复被站点刷成白底的当前菜单项高亮；记录持久化在本机（Tampermonkey 用户目录存储）。
+// @version      1.6.0
+// @description  在左侧菜单(.left-menu)最末级菜单项最右侧添加星星，点击标记常用菜单；未收藏时悬停才显示空心星；收藏后菜单文字与星标为橙红色；星标按上级折叠箭头的实际中心自动对齐；收藏按「菜单名」记录（与层级、顺序无关），旧版层级路径记录会自动迁移；恢复被站点刷成白底的当前菜单项高亮；右侧页签激活/切换时同步左侧菜单高亮（并展开所在父级）；记录持久化在本机（Tampermonkey 用户目录存储）。
 // @author       zhongct
 // @match        https://console.developer.glodon.com/*
 // @grant        GM_getValue
@@ -340,6 +340,8 @@
   }
 
   function scan() {
+    observeTabBar();
+    scheduleMenuSync();
     const menu = document.querySelector('div.left-menu');
     if (!menu) return;
     favCache = null;
@@ -354,6 +356,90 @@
         li.removeAttribute(PROCESSED_ATTR);
         decorate(li, favSet);
       }
+    });
+  }
+
+  // ---------- 右侧页签激活时同步左侧菜单高亮 ----------
+  // 站点切页签只调 menuSelectHook 加载微应用，不回写左侧菜单选中态：
+  //   「app」菜单的 OpenMenu 没绑 default-selected-id，只靠点菜单项时 Element 自己记 activeIndex；
+  //   「component」菜单的 default-selected-id 也只在点菜单时更新。
+  // 所以点右侧已打开的页签后，左侧高亮仍停在旧菜单上。这里读页签组件的当前 id，
+  // 直接调 Element 菜单的 updateActiveIndex（它会顺带展开所在父级），不动站点状态、不触发跳转。
+  const TAB_BAR_SELECTOR = '.page-tab';
+  const TAB_CONTENT_SELECTOR = '.page-tab-content';
+  let tabObserver = null;
+  let tabObserverEl = null;
+  let menuSyncTimer = null;
+
+  function getPageTabVM() {
+    const el = document.querySelector(TAB_CONTENT_SELECTOR);
+    return el && el.__vue__ ? el.__vue__ : null;
+  }
+
+  // 从左侧菜单根组件往下找 Element 的 el-menu 实例（带 updateActiveIndex），同时带上菜单树数据
+  function findMenuContext() {
+    const root = document.querySelector('div.left-menu');
+    const openMenu = root && root.__vue__;
+    if (!openMenu) return null;
+    const queue = [openMenu];
+    while (queue.length) {
+      const vm = queue.shift();
+      if (vm.$data && typeof vm.updateActiveIndex === 'function') {
+        return { menu: vm, tree: openMenu.data || [] };
+      }
+      (vm.$children || []).forEach((c) => queue.push(c));
+    }
+    return null;
+  }
+
+  function menuTreeHasId(nodes, id) {
+    for (let i = 0; i < (nodes || []).length; i++) {
+      const n = nodes[i];
+      if (String(n.id) === id) return true;
+      if (n.children && menuTreeHasId(n.children, id)) return true;
+    }
+    return false;
+  }
+
+  function syncMenuActive() {
+    const ctx = findMenuContext();
+    if (!ctx) return;
+    const tab = getPageTabVM();
+    const raw = tab ? tab.currValue : null;
+    if (raw === null || raw === undefined || raw === '') return;
+    const id = String(raw);
+    // 菜单项已注册：把高亮对过去（activeIndex 已经是它就不重复设置）
+    if (ctx.menu.items && ctx.menu.items[id]) {
+      if (String(ctx.menu.activeIndex) !== id) ctx.menu.updateActiveIndex(id);
+      return;
+    }
+    // 菜单树里压根没有这个页签（首页、错误页等）：清掉旧高亮，别停在上一个菜单
+    if (!menuTreeHasId(ctx.tree, id) && ctx.menu.activeIndex !== null) {
+      ctx.menu.activeIndex = null;
+    }
+    // 有该菜单但 Element 还没注册完（刚重建）：等下一轮 scan 再同步
+  }
+
+  function scheduleMenuSync() {
+    if (menuSyncTimer) return;
+    menuSyncTimer = setTimeout(() => {
+      menuSyncTimer = null;
+      syncMenuActive();
+    }, 60);
+  }
+
+  // 页签激活只改 class / 重建节点，监听这两类变化；页签条重建时自动改挂新节点
+  function observeTabBar() {
+    const bar = document.querySelector(TAB_BAR_SELECTOR);
+    if (!bar || bar === tabObserverEl) return;
+    if (tabObserver) tabObserver.disconnect();
+    tabObserverEl = bar;
+    tabObserver = new MutationObserver(scheduleMenuSync);
+    tabObserver.observe(bar, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
     });
   }
 

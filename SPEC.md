@@ -306,9 +306,9 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 
 ---
 
-## 2. `glodon-console-fav-menus.user.js`（v1.5.0）
+## 2. `glodon-console-fav-menus.user.js`（v1.6.0）
 
-**作用**：在开发者控制台左侧菜单（`div.left-menu`）的末级菜单项右侧加星星，点星星标记为常用；未收藏时悬停才显示空心星，收藏后星标与菜单文字变为橙红色（`ACTIVE_COLOR = #ff5722`，可改常量换色）；并按站点默认主题恢复当前菜单项的高亮。
+**作用**：在开发者控制台左侧菜单（`div.left-menu`）的末级菜单项右侧加星星，点星星标记为常用；未收藏时悬停才显示空心星，收藏后星标与菜单文字变为橙红色（`ACTIVE_COLOR = #ff5722`，可改常量换色）；按站点默认主题恢复当前菜单项的高亮，并让左侧高亮跟随右侧页签的激活状态。
 
 - **站点**：`https://console.developer.glodon.com/*`
 - **存储**：`GM_setValue('gld_console_fav_menus', [...])`，存的是**菜单名数组**（如 `["日志查询", "数据库运维"]`）。主键是末级菜单自己的文字，与该菜单在树里的层级、顺序、父级标题都无关——菜单换位置、上级改名都不影响已收藏项
@@ -316,6 +316,7 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 - **旧数据迁移**：读到形如 `一级 > 二级 > 末级` 的旧记录，自动取末级名称、去重后写回，用户已有的收藏不丢
 - **判定**：`li.el-menu-item` 视为末级项
 - **当前项高亮（v1.5.0）**：站点用 scoped 规则把当前菜单项刷成白底——`.left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active { background-color: initial; color: #262626 }`，`:before` 左侧蓝条也被置空；其特异性高于主题默认高亮（`ul.el-menu:not(.el-menu--horizontal) .el-menu-item.is-active { background-color:#e5f6ff; color:#268dff }` + 2px 左蓝条）与 `:hover`（`background-color:#e5f6ff`），于是当前页面对应的菜单与普通项长得一样、悬停也不变色。脚本注入带 `!important` 的规则按站点默认主题恢复：浅蓝底 `#e5f6ff` + 蓝字 `#268dff`（`li` 本身、`.left-menu-item__title`、`.icon-menu` 都覆盖）+ `:before` 左蓝条 `#268dff`；当前项悬停微加深到 `#d7eeff` 作反馈，非当前项的默认悬停不受影响
+- **页签 ↔ 左侧高亮联动（v1.6.0）**：站点切右侧页签时只调 `menuSelectHook()` 加载微应用，不回写左侧菜单选中态——`app` 菜单的 `OpenMenu` 没绑 `default-selected-id`（只靠点菜单项时 Element 自己记 `activeIndex`），`component` 菜单的 `default-selected-id` 也只在点菜单时更新，所以点已打开的页签后高亮停在旧菜单上。脚本从 PageTab 组件（`.page-tab-content` 的 `__vue__.currValue`）读当前页签 id，向下找到 Element `el-menu` 实例并调 `updateActiveIndex(id)`：高亮切到对应菜单项并自动展开所在父级（`initOpenedMenu`），不触发跳转、不改站点状态。页签 id 在菜单树里不存在（首页/错误页）时把 `activeIndex` 置空，避免停在上一个菜单；菜单树有但 `ElMenuItem` 尚未注册（刚重建）时不动，等下一轮 scan 再同步。检测方式：MutationObserver 监听 `.page-tab` 的 `class` 变化与节点重建（页签条重建时自动改挂新节点），与现有 200ms 扫描叠加
 - **星标水平位置**：不写死像素，改为**量测对齐**——向上找最近的 `li.el-submenu`，取其标题里的折叠箭头（优先 `.el-submenu__icon-arrow`，否则取标题内最靠右的 `i`/`svg`），把星标中心对到箭头中心。星标改为 `position:absolute` + 按算出的 `right` 定位，因此菜单项 `padding-right`、主题内边距变化都不会影响对齐
 - **兜底**：找不到箭头（顶层项等）时退回 flex 布局，`margin-right = STAR_RIGHT_PX(20) - li.paddingRight`
 - **重算时机**：注入时、每次扫描（DOM 变化，此时会按当前菜单名重算收藏键）、窗口 resize
