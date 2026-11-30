@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         广联达开发者控制台-常用菜单标记
 // @namespace    zhongct.glodon.console.favorites
-// @version      1.4.1
-// @description  在左侧菜单(.left-menu)最末级菜单项最右侧添加星星，点击标记常用菜单；未收藏时悬停才显示空心星；收藏后菜单文字与星标为橙红色；星标按上级折叠箭头的实际中心自动对齐；收藏按「菜单名」记录（与层级、顺序无关），旧版层级路径记录会自动迁移；记录持久化在本机（Tampermonkey 用户目录存储）。
+// @version      1.5.0
+// @description  在左侧菜单(.left-menu)最末级菜单项最右侧添加星星，点击标记常用菜单；未收藏时悬停才显示空心星；收藏后菜单文字与星标为橙红色；星标按上级折叠箭头的实际中心自动对齐；收藏按「菜单名」记录（与层级、顺序无关），旧版层级路径记录会自动迁移；恢复被站点刷成白底的当前菜单项高亮；记录持久化在本机（Tampermonkey 用户目录存储）。
 // @author       zhongct
 // @match        https://console.developer.glodon.com/*
 // @grant        GM_getValue
@@ -108,6 +108,26 @@
         display: flex;
         align-items: center;
         position: relative;
+      }
+      /* 站点用一条 scoped 规则把当前菜单项刷成了白底：
+           .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active
+             { background-color: initial; color: #262626 }
+           .left-menu ... .el-menu-item.is-active:before { background-color: initial }
+         它的特异性高于主题默认高亮和悬停反馈，导致当前页面对应的菜单与普通项一模一样、
+         鼠标移上去也不变色。这里按站点默认主题（浅蓝底 + 蓝字 + 左侧 2px 蓝条）恢复高亮。 */
+      .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active {
+        background-color: #e5f6ff !important;
+        color: #268dff !important;
+      }
+      .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active:before {
+        background-color: #268dff !important;
+      }
+      .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active .left-menu-item__title,
+      .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active .icon-menu {
+        color: #268dff !important;
+      }
+      .left-menu .el-menu:not(.el-menu--horizontal) .el-menu-item.is-active:hover {
+        background-color: #d7eeff !important;
       }
       .${STAR_CLASS} {
         margin-left: auto;
