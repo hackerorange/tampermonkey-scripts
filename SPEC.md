@@ -324,7 +324,28 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 - **调试**：控制台执行 `__gldStarDebug()` 打印每个菜单项的「菜单名 / 收藏键 / 是否已收藏 / 星标中心 / 箭头中心 / 差值 / 定位方式」，便于核对
 - **已知限制**：只看菜单名，所以**不同父级下的同名菜单会被视为同一项**（一起点亮）；菜单改名等于新菜单（旧名字的记录保留但不再匹配）；不做跨浏览器/跨设备同步；若某级菜单标题里没有箭头类图标，会退回固定留白
 
-## 3. `glodon-console-version-switch.user.js`（v1.3.2）
+## 3. `glodon-console-scroll-shadow.user.js`（v1.0.0）
+
+**作用**：开发者控制台右侧内容区（iframe 微应用 / qiankun 微前端 / 外层 el-scrollbar）有滚动时，顶部页签条 `.page-tab-content` 底部会自动出现阴影——在内容可滚但停在顶部时淡提示，开始向下滚动后加深。让页签条和下方内容之间的层级关系更明显，也帮助用户一眼看出下面还有内容。
+
+- **站点**：`https://console.developer.glodon.com/*`
+- **DOM 结构**：主框架 el-main 内含 `.page-tab-content`（页签条）+ Element UI `el-scrollbar`（`.main-scrollbar`）+ `.subapp-wrap` + 子应用（`iframe.subapp-iframe` 或 `div#subapp-viewport`）。Element UI 把滚动发生在 `.main-scrollbar__wrap` 上（绝对定位，`top/left/right/bottom:0`），子应用内容可能撑爆外层也可能在 iframe 内部自己滚
+- **阴影层实现**：在每条 `.page-tab-content` 下动态追加一个 `div.gcs-shadow-layer`，`position:absolute; left:0; right:0; bottom:-6px; pointer-events:none`——阴影铺满整栏宽度、不影响点击、不破坏文档流。通过 `.gcs-top` / `.gcs-scrolled` 两个类切换 `box-shadow` 和 `opacity`，过渡 180ms
+- **三态判定**：
+  - `STATE_NONE`：无阴影（内容高度未溢出，滚动条不存在）
+  - `STATE_TOP`：弱阴影（内容可滚但 `scrollTop = 0`，提示"下面还有"）
+  - `STATE_SCROLLED`：强阴影（`scrollTop > 0`，已经往下滚了）
+- **多路检测**（取最严重的状态）：
+  - **外层 el-scrollbar**：`checkOuterScroll()` 读 `.main-scrollbar__wrap` 的 `scrollHeight` / `clientHeight` / `scrollTop`
+  - **同源 iframe 内部**：对每个 `.subapp-iframe` 尝试读 `contentDocument`（跨源时自动跳过），绑定 `scroll` 事件到捕获阶段，检查内部 document.documentElement 的 `scrollTop` / `scrollHeight`。微前端直接挂载的 `div#subapp-viewport` 里的内部滚动容器由全局捕获阶段 scroll 监听兜底
+- **事件监听**：`document.addEventListener('scroll', scheduleUpdate, true)`（捕获阶段，任何滚动容器都能捕获到）；配合 `requestAnimationFrame` 合帧节流（高频滚动时每帧只算一次）。MutationObserver 监听 body，顶栏或 iframe 重建时自动补绑定；2s 轮询兜底同源 iframe 重新加载的情况
+- **顶部栏重建**：SPA 切路由时 `.page-tab-content` 可能被销毁重建（不同子应用的页签条组件）。MutationObserver 检测到新顶栏后自动补插阴影层
+- **阴影色值**：
+  - 弱阴影 `gcs-top`：`0 1px 2px rgba(0,0,0,.08), 0 4px 8px rgba(0,0,0,.06)`
+  - 强阴影 `gcs-scrolled`：`0 2px 4px rgba(0,0,0,.12), 0 8px 20px rgba(0,0,0,.10)`
+- **已知限制**：跨源 iframe 内部滚动无法被检测（Tampermonkey 也绕不开浏览器同源策略），但外层 el-scrollbar 滚动仍会生效；部分微应用完全在 iframe 内部滚动、外层 el-scrollbar 不滚的场景，跨源 iframe 只能保持"无可滚"状态
+
+## 4. `glodon-console-version-switch.user.js`（v1.3.2）
 
 **作用**：把开发者控制台应用详情页右侧「总览」改造成一个**快捷链接页**——页面上只剩两组带图标的大方块：`版本`（release / release-pre）与 `常用功能`（构建管理、版本发布）。点版本方块会自动在左侧版本下拉里切换、自动确认页面弹窗并直接跳转；点常用功能方块等于点左侧对应菜单。
 
@@ -349,7 +370,7 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 - **已知限制**：版本名匹配规则较严（不做模糊匹配）；若页面在开发模式下禁用了切换（Vue 层忽略点击），脚本无法绕过；站点升级改了 qiankun 包装 id / 菜单结构 / `el-message-box` 结构时需同步改选择器；总览页原有内容被隐藏属于**结构性改动**，站点改版后需要复核
 - **v1.3.2 变更（切换不再看见下拉）**：自动交互期间给 `body` 加 `gld-dd-suppress` 类，CSS 把版本下拉压成 `visibility:hidden`——hover 派发照旧让站点渲染列表，但用户看不见；结束后派发 `mouseleave` 让下拉自动收起，并延迟 500ms 再解除隐藏（避开 element-ui 约 300ms 的收起延时）。另外 `switchTo` 每次现取侧栏 panel（不再信任方块闭包里的旧引用）：站点重绘后旧元素上的版本号还是切换前的名字，会让「已是当前版本」短路失效，点当前版本方块也误切一遍
 
-## 4. `pep-book-downloader.user.js`（v1.3.1）
+## 5. `pep-book-downloader.user.js`（v1.3.1）
 
 **作用**：人教教材在线阅读器底部工具栏加「下载」按钮，逐页抓图、去水印并合成 PDF 下载（一册一个 `.pdf`，直接可读/可打印）。仅在个人学习场景使用。
 
@@ -369,7 +390,7 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 - **断点续传**：已抓页面缓存在内存数组中，不刷新页面可继续
 - **已知限制**：遇 WAF 滑块验证时暂停并提示，需人工过验证后重新点击；接口或目录结构变更可能失效；翻页图片尺寸过小/过大时去水印判定阈值需微调（`TOP_BOX` / `BOTTOM_H` / `STRONG_FRAC`）；整幅彩色插画（如幕布/照片铺满页脚）页面上，绿色像素可全部清除，但笔画处可能留下淡淡的暗色纹理痕迹；底部灰字是「尽力而为」——大部分页面淡到看不清，个别页（如牛皮纸底）仍会留淡淡残影，且插画里与灰字浓度相当、又是短横段的细节可能被一起提亮（已用 `dev` 区间和短段长度约束把误伤压到很低）
 
-## 5. `gstack-deploy-log-enhance.user.js`（v1.8.0）
+## 6. `gstack-deploy-log-enhance.user.js`（v1.8.0）
 
 **作用**：GStack 部署详情页（`#/workspace/**/deploy/details`）日志区增强——日志工具条「刷新」左侧注入三个按钮 + 一个「自动到底」复选框，顺序 `[最大化][到底][清理][☐自动到底][刷新]`，按钮复用站点 Fusion Next 类名（`next-btn next-medium next-btn-normal`）融入原生 UI。
 
