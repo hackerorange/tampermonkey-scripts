@@ -324,26 +324,33 @@ Rancher 日志流式输出时会持续往 `pre.log-body` 写内容并程序化�
 - **调试**：控制台执行 `__gldStarDebug()` 打印每个菜单项的「菜单名 / 收藏键 / 是否已收藏 / 星标中心 / 箭头中心 / 差值 / 定位方式」，便于核对
 - **已知限制**：只看菜单名，所以**不同父级下的同名菜单会被视为同一项**（一起点亮）；菜单改名等于新菜单（旧名字的记录保留但不再匹配）；不做跨浏览器/跨设备同步；若某级菜单标题里没有箭头类图标，会退回固定留白
 
-## 3. `glodon-console-scroll-shadow.user.js`（v1.0.0）
+## 3. `glodon-console-scroll-shadow.user.js`（v1.1.0）
 
-**作用**：开发者控制台右侧内容区（iframe 微应用 / qiankun 微前端 / 外层 el-scrollbar）有滚动时，顶部页签条 `.page-tab-content` 底部会自动出现阴影——在内容可滚但停在顶部时淡提示，开始向下滚动后加深。让页签条和下方内容之间的层级关系更明显，也帮助用户一眼看出下面还有内容。
+**作用**：开发者控制台里有两根"常驻顶部"的横条——顶部应用头部（截图里 AECOS 那根蓝条 `el-header.open-header.app-header`）和右侧页签条（`.page-tab-content`）。它们固定在顶部不参与滚动，但下方内容会从它们下面滑过。脚本给这两根横条的底部自动加阴影：
+
+- **应用头部**（`.open-header` / `.app-header`）：**常驻底部阴影**，让固定顶部与下方滚动区层级分明。下方内容有滚动（外层 / iframe / 微前端任一滚过）时阴影加深——停下来就回到淡阴影。用 `::after` 伪元素实现，不额外创建 DOM 节点
+- **页签条**（`.page-tab-content`）：**仅当下方内容有滚动空间时才给阴影**（它在右侧内容区"顶"着，不是整栏固定），有滚但停在顶部是弱提示，滚起来后加深
 
 - **站点**：`https://console.developer.glodon.com/*`
-- **DOM 结构**：主框架 el-main 内含 `.page-tab-content`（页签条）+ Element UI `el-scrollbar`（`.main-scrollbar`）+ `.subapp-wrap` + 子应用（`iframe.subapp-iframe` 或 `div#subapp-viewport`）。Element UI 把滚动发生在 `.main-scrollbar__wrap` 上（绝对定位，`top/left/right/bottom:0`），子应用内容可能撑爆外层也可能在 iframe 内部自己滚
-- **阴影层实现**：在每条 `.page-tab-content` 下动态追加一个 `div.gcs-shadow-layer`，`position:absolute; left:0; right:0; bottom:-6px; pointer-events:none`——阴影铺满整栏宽度、不影响点击、不破坏文档流。通过 `.gcs-top` / `.gcs-scrolled` 两个类切换 `box-shadow` 和 `opacity`，过渡 180ms
-- **三态判定**：
-  - `STATE_NONE`：无阴影（内容高度未溢出，滚动条不存在）
-  - `STATE_TOP`：弱阴影（内容可滚但 `scrollTop = 0`，提示"下面还有"）
-  - `STATE_SCROLLED`：强阴影（`scrollTop > 0`，已经往下滚了）
-- **多路检测**（取最严重的状态）：
-  - **外层 el-scrollbar**：`checkOuterScroll()` 读 `.main-scrollbar__wrap` 的 `scrollHeight` / `clientHeight` / `scrollTop`
-  - **同源 iframe 内部**：对每个 `.subapp-iframe` 尝试读 `contentDocument`（跨源时自动跳过），绑定 `scroll` 事件到捕获阶段，检查内部 document.documentElement 的 `scrollTop` / `scrollHeight`。微前端直接挂载的 `div#subapp-viewport` 里的内部滚动容器由全局捕获阶段 scroll 监听兜底
-- **事件监听**：`document.addEventListener('scroll', scheduleUpdate, true)`（捕获阶段，任何滚动容器都能捕获到）；配合 `requestAnimationFrame` 合帧节流（高频滚动时每帧只算一次）。MutationObserver 监听 body，顶栏或 iframe 重建时自动补绑定；2s 轮询兜底同源 iframe 重新加载的情况
-- **顶部栏重建**：SPA 切路由时 `.page-tab-content` 可能被销毁重建（不同子应用的页签条组件）。MutationObserver 检测到新顶栏后自动补插阴影层
-- **阴影色值**：
-  - 弱阴影 `gcs-top`：`0 1px 2px rgba(0,0,0,.08), 0 4px 8px rgba(0,0,0,.06)`
-  - 强阴影 `gcs-scrolled`：`0 2px 4px rgba(0,0,0,.12), 0 8px 20px rgba(0,0,0,.10)`
-- **已知限制**：跨源 iframe 内部滚动无法被检测（Tampermonkey 也绕不开浏览器同源策略），但外层 el-scrollbar 滚动仍会生效；部分微应用完全在 iframe 内部滚动、外层 el-scrollbar 不滚的场景，跨源 iframe 只能保持"无可滚"状态
+- **DOM 结构**：主框架 Element UI `el-container.is-vertical` 下，顶部是 `el-header.open-header`（flex-shrink:0，不滚），下面是 `el-container` + `el-main`（`overflow:hidden`）+ Element UI `el-scrollbar.main-scrollbar`（滚动发生在 `.main-scrollbar__wrap`），`.main-scrollbar__wrap` 上面才是 `.page-tab-content` + `.subapp-wrap`。所以头部和页签条"谁滚谁不滚"完全由 flex 布局决定，脚本无需判断，直接给两者加阴影即可
+- **头部阴影实现**：CSS 选择器 `el-header.open-header, .open-header.app-header, .open-header` 全局覆盖，`::after` 伪元素 `position:absolute; bottom:-4px; height:6px; box-shadow: ...`，通过 `:after` 的 `box-shadow` 和 `opacity` 两个属性 + `.gcs-scrolled` 类切换深浅，过渡 200ms。样式只注入一次，SPA 切路由后头部重建也自动命中
+- **页签条阴影实现**：在 `.page-tab-content` 下动态追加 `div.gcs-tab-shadow`（因为它是 scoped 组件，伪元素会被 scoped 哈希挡掉），`position:absolute` 铺满整栏宽度、`pointer-events:none`，通过 `.gcs-top` / `.gcs-scrolled` 两个类切换阴影。MutationObserver 检测到页签条被重建后自动补插
+- **滚动检测**（跟 v1.0 一致）：
+  - 外层 el-scrollbar：读 `.main-scrollbar__wrap` 的 `scrollHeight` / `clientHeight` / `scrollTop`
+  - 同源 iframe：对每个 `.subapp-iframe` 尝试读 `contentDocument`（跨源自动跳过），绑定 `scroll` 事件到捕获阶段
+  - 全局捕获阶段 `scroll` 事件兜底微前端内部滚动
+  - `requestAnimationFrame` 合帧节流，高频滚动时每帧只算一次
+  - 2s 轮询兜底同源 iframe 重新加载
+- **三态（头部和页签条共用同一个状态）**：
+  - `STATE_NONE`：无可滚内容 → 头部仍有淡阴影（它一直固定着），页签条无阴影
+  - `STATE_TOP`：可滚但停在顶部 → 头部保持淡阴影，页签条给弱阴影
+  - `STATE_SCROLLED`：已经往下滚了 → 头部加深阴影，页签条也加深
+- **色值**（比 v1.0 更厚重，因为头部更高）：
+  - 头部 idle（常驻）：`0 2px 4px rgba(0,0,0,.06), 0 6px 16px rgba(0,0,0,.04)`
+  - 头部 scrolled：`0 3px 6px rgba(0,0,0,.12), 0 12px 28px rgba(0,0,0,.10)`
+  - 页签条：跟 v1.0 一样
+- **v1.1.0 变更**：新增顶部应用头部常驻阴影（用户实际想加的那根蓝条）。v1.0 只做了页签条，但页签条在视觉层级上远不如应用头部重要。两个目标共用一个滚动检测结果，各自独立应用到 DOM 上
+- **已知限制**：跨源 iframe 内部滚动无法被检测（Tampermonkey 也绕不开浏览器同源策略），但外层 el-scrollbar 滚动仍会生效；部分微应用完全在 iframe 内部滚动、外层不滚的场景只能保持"无可滚"状态
 
 ## 4. `glodon-console-version-switch.user.js`（v1.3.2）
 
